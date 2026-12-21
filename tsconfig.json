@@ -1,0 +1,1 @@
+{"compilerOptions":{"module":"commonjs","target":"ES2022","lib":["ES2022"],"outDir":"out","rootDir":".","sourceMap":true,"strict":true,"noImplicitOverride":true,"noUnusedLocals":false,"esModuleInterop":true,"skipLibCheck":true,"resolveJsonModule":true,"types":["mocha","node"]},"include":["src/**/*.ts"],"exclude":["node_modules","out","test"]}
