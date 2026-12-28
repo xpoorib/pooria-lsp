@@ -1,6 +1,6 @@
 # POORIA Language Server
 
-Official standalone LSP server for `.por` files, based on the structural analyzer and LSP server in the official [POORIA language repository](https://github.com/xpoorib/pooria-language/tree/main/vscode). The implementation reuses the upstream extension's lexer, analyzer, workspace index, formatter, semantic token provider, stdlib catalog, and compiler diagnostic integration; it does not invent POORIA syntax.
+Official standalone LSP server for `.pooria` files, based on the structural analyzer and LSP server in the official [POORIA language repository](https://github.com/xpoorib/pooria-language/tree/main/vscode). The implementation reuses the upstream extension's lexer, analyzer, workspace index, formatter, semantic token provider, stdlib catalog, and compiler diagnostic integration; it does not invent POORIA syntax.
 
 ## Install and run
 
