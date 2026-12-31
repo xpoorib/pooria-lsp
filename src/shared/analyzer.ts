@@ -412,8 +412,16 @@ export class Analyzer {
         nameStart: t.start, nameEnd: t.end,
       };
       this.imports.push(imp);
+      const importIndex = this.imports.length - 1;
+      // Record an occurrence for the module path inside the string literal so
+      // hover, definition, references and highlights work on file imports.
+      this.occurrences.push({
+        name, start: t.start + 1, end: t.end - 1,
+        line: t.line, col: t.col + 1,
+        resolved: { kind: 'module', importIndex },
+      });
       const sym = this.symFrom(t, 'module', name, `module ${name}`);
-      sym.importIndex = this.imports.length - 1;
+      sym.importIndex = importIndex;
       this.declareTop(sym);
       if (this.isOp('.')) this.advance();
       return;

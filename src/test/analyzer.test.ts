@@ -204,4 +204,60 @@ describe('workspace index', () => {
       assert.match(target.sym.detail, /sqrt/);
     }
   });
+
+  it('resolves imported record fields and field declarations', () => {
+    const idx = new WorkspaceIndex();
+    const helpersPath = '/project/helpers.pooria';
+    const mainPath = '/project/main.pooria';
+    idx.update(pathToUri(helpersPath), helpersPath, 'type Point { x as Int, y as Int }\n');
+    idx.update(pathToUri(mainPath), mainPath,
+      'use "helpers".\nlet p be Point { x: 1, y: 2 }.\nprint(to_text(p.x)).\n');
+    const main = idx.get(pathToUri(mainPath))!;
+    const helpers = idx.get(pathToUri(helpersPath))!;
+
+    const label = main.analysis.occurrences.find((o) => o.name === 'x' && o.resolved.kind === 'fieldLabel')!;
+    const labelTarget = idx.resolve(main.analysis, label);
+    assert.strictEqual(labelTarget?.type, 'recordField');
+    if (labelTarget?.type === 'recordField') {
+      assert.strictEqual(labelTarget.uri, pathToUri(helpersPath));
+      assert.strictEqual(labelTarget.field.name, 'x');
+    }
+    const access = main.analysis.occurrences.find((o) => o.name === 'x' && o.resolved.kind === 'fieldAccess')!;
+    assert.strictEqual(idx.resolve(main.analysis, access)?.type, 'recordField');
+
+    const decl = helpers.analysis.occurrences.find((o) => o.name === 'x')!;
+    const declTarget = idx.resolve(helpers.analysis, decl);
+    assert.strictEqual(declTarget?.type, 'recordField');
+    if (declTarget?.type === 'recordField') assert.strictEqual(declTarget.field.name, 'x');
+  });
+
+  it('resolves installed packages via .pooria/packages/<name>/<version>/', () => {
+    const fs = require('fs') as typeof import('fs');
+    const os = require('os') as typeof import('os');
+    const path = require('path') as typeof import('path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pooria-pkg-'));
+    const pkgDir = path.join(root, '.pooria', 'packages', 'goodies', '1.0.0');
+    const pkgMain = path.join(pkgDir, 'main.pooria');
+    const mainPath = path.join(root, 'main.pooria');
+    fs.mkdirSync(pkgDir, { recursive: true });
+    fs.writeFileSync(path.join(pkgDir, 'pooria.json'),
+      JSON.stringify({ name: 'goodies', version: '1.0.0', main: 'main.pooria' }));
+    fs.writeFileSync(pkgMain, 'function hello() as Text\n  return "hi".\nend\n');
+    fs.writeFileSync(mainPath, 'use goodies.\nprint(goodies.hello()).\n');
+    const idx = new WorkspaceIndex();
+    idx.setRoots([root]);
+    idx.scan();
+    try {
+      assert.deepStrictEqual(idx.packageNames(), ['goodies']);
+      const main = idx.get(pathToUri(mainPath))!;
+      const imp = idx.resolveImport(main.analysis.imports[0], main.uri, mainPath);
+      assert.strictEqual(imp?.kind, 'file');
+      const hello = main.analysis.occurrences.find((o) => o.name === 'hello')!;
+      const target = idx.resolve(main.analysis, hello);
+      assert.strictEqual(target?.type, 'symbol');
+      if (target?.type === 'symbol') assert.strictEqual(target.uri, pathToUri(pkgMain));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
