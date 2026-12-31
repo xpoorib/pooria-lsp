@@ -1,25 +1,81 @@
 # POORIA Language Server
 
-Official standalone LSP server for `.pooria` files, based on the structural analyzer and LSP server in the official [POORIA language repository](https://github.com/xpoorib/pooria-language/tree/main/vscode). The implementation reuses the upstream extension's lexer, analyzer, workspace index, formatter, semantic token provider, stdlib catalog, and compiler diagnostic integration; it does not invent POORIA syntax.
+Standalone Language Server Protocol support for POORIA `.pooria` files. The server builds on the official [POORIA language repository](https://github.com/xpoorib/pooria-language/tree/main/vscode): its lexer, structural analyzer, workspace index, formatter, semantic-token provider, stdlib catalog, and compiler CLI integration are reused rather than replaced with a second implementation of POORIA's parser or semantic rules.
 
 ## Install and run
 
-Requires Node.js 18+. Build with `npm ci && npm run compile`; run with `npm start` (stdio transport). Editors should launch `node <path-to-this-repository>/out/server/server.js` and communicate over stdio. `npm install -g pooria-lsp` will provide `pooria-language-server` when published.
+Requires Node.js 18 or newer.
 
-Configure the optional compiler executable through initialization settings `pooria.compiler.path`, or ensure `por` is on `PATH`. Compiler-backed diagnostics are disabled if it is absent; lexer diagnostics and structural editor features remain available.
+```sh
+npm ci
+npm run compile
+node out/src/server/server.js --stdio
+```
+
+`npm start` runs the same stdio server. Editors should launch `out/src/server/server.js` with stdio transport (the npm `bin` name is `pooria-language-server` when the package is published). The server uses the real `por` executable for compiler-backed diagnostics. Set `pooria.compiler.path` to its absolute path, place it in a workspace root, or put `por` on `PATH`.
+
+Example initialization settings:
+
+```json
+{
+  "pooria": {
+    "compiler": { "path": "/absolute/path/to/por" },
+    "check": {
+      "onType": true,
+      "onSave": true,
+      "debounceMs": 1000,
+      "timeoutMs": 10000
+    },
+    "format": { "enabled": true, "indentSize": 2 }
+  }
+}
+```
 
 ### Optional POORIA Language API bridge
 
-The server can delegate completion, hover, and signature help to the official POORIA Language API from `pooria-ecosystem`. Run that service locally, then set `pooria.api.baseUrl` (for example `http://127.0.0.1:8787`). Requests include the current source text and cursor position. The bridge translates LSP UTF-16 columns to the API's documented UTF-8 byte columns, applies a short request timeout, and falls back to built-in analysis if the service is unavailable. No source is sent anywhere unless this setting is explicitly configured. The API itself documents its structural-analysis limitations; enabling the bridge does not make those features compiler-grade. `por check` is authoritative for semantic validation.
+Set `pooria.api.baseUrl` to delegate completion, hover, signature help, and formatting to the official POORIA Language API service. The bridge converts LSP UTF-16 columns to the API's UTF-8 byte columns, applies a timeout, and falls back to the local structural implementation when the service is unavailable. Source text is sent only when this option is explicitly configured. The API bridge does not replace `por check` for semantic validation.
 
-## Capabilities
+## Supported LSP capabilities
 
-Incremental sync, compiler/lexer diagnostics, completion, hover, definition, references, rename, signature help, document/workspace symbols, highlights, semantic tokens, code actions, formatting, multi-file workspace indexing, package/stdlib discovery, and efficient per-document debounced validation. Supports any LSP client over stdio; the existing VS Code extension can use this standalone process by configuring its language client/server executable path or embedding the same upstream server source.
+| Area | Behavior |
+| --- | --- |
+| Document synchronization | Open, incremental change, save, and close notifications are supported. Open buffers update the workspace index immediately; closing an unsaved buffer restores its on-disk contents. |
+| Syntax and semantic diagnostics | With `por`, `por check` validates a same-directory temporary copy of the current buffer, with debounced check-on-type and check-on-save. Diagnostics are also associated with files reported by the compiler. Without `por`, only lexer diagnostics are available. |
+| Error locations and ranges | Compiler 1-based line/UTF-8-byte columns are converted to LSP 0-based UTF-16 positions. Ranges are token-aware where possible, ordered, and clamped to the document, including EOF diagnostics in incomplete files. |
+| Completion | Visible declarations, keywords, prelude functions, builtin and record types, quoted workspace module paths, stdlib and installed-package modules, imported module members, and record fields are offered where the structural analysis can determine them. Completion is suppressed in comments and strings except for quoted `use` paths. |
+| Hover | Declarations, module imports, stdlib and prelude entries, builtin types, and record fields provide structural hover information. |
+| Go to definition | Local and indexed cross-file declarations, imported records and fields, module imports, and bundled stdlib declarations are supported when a source location is available. Prelude and builtin-type entries have no source location. |
+| Find references | References are collected across indexed workspace files and honor `includeDeclaration`. Resolution is best-effort for dynamic or complex cases. |
+| Workspace indexing | Workspace roots are scanned recursively for `.pooria` and legacy `.por` files. Open buffers take precedence over disk, watched-file changes update the index, and installed packages below `.pooria/packages` are discovered. The bundled stdlib catalog is used for module/member information. |
+| Incremental updates | LSP incremental edits are applied by the text-document manager; analysis is refreshed and older compiler checks are cancelled so stale diagnostics do not overwrite newer results. |
 
-## Honest capability boundary
+The server also provides rename for user-declared symbols and record fields, document and workspace symbols, signature help, document highlights, diagnostic quick fixes, semantic tokens, and document formatting.
 
-The compiler exposes a CLI (`por check`, `por fmt`) rather than a stable embeddable analysis API. Accordingly semantic diagnostics and formatting invoke the actual compiler, while navigation and completion use the official extension's documented token-based structural analysis. Resolution in dynamic/complex cases is best-effort; the server does not claim compiler-grade type inference. No fabricated compiler API is used.
+Formatting uses the repository's structural formatter (or the optional API bridge), **not** `por fmt`. Rename does not rewrite prelude, builtin, stdlib, or module declarations.
 
-## Tests and release
+## Capability boundaries and missing functionality
 
-`npm test` compiles and runs the upstream structural analyzer, lexer, diagnostics, formatter, and grammar tests. CI tests Node 18/20/22 on Linux, macOS, and Windows. Version tags `v*` trigger a tested GitHub Release containing the npm tarball. The official extension source and specification are the source of truth; consult their documentation for the language and compiler setup.
+- The compiler exposes a CLI rather than a stable embeddable parser/semantic API. Navigation, completion, hover, references, and rename therefore use the official extension's token-based structural analysis, not compiler-grade type inference. Dynamic and complex cross-module resolution remains best-effort.
+- Compiler-backed syntax and semantic diagnostics require `por`. If it cannot be found or a check cannot be run, the server reports lexer diagnostics instead; if the compiler exits without parseable diagnostics, it reports a CLI error. It does not invent parser or semantic errors locally.
+- A compiler check writes only the current buffer to its temporary file. Imported files are read from disk by `por`, so unsaved changes in other open buffers are not included in that compiler check (the structural index still uses those buffers).
+- Formatting is local/API-bridge formatting, not a compiler formatting service.
+- Prepare-rename, type definition, implementation, call hierarchy, folding ranges, inlay hints, and code lens are not currently implemented or advertised.
+
+Malformed, incomplete, and adversarial source files are handled without terminating the server. Compiler output is parsed defensively, process timeouts and cancellation are supported, and diagnostic ranges are bounded even when the compiler reports EOF.
+
+## Tests
+
+```sh
+npm test
+```
+
+This compiles the TypeScript sources and runs unit tests plus JSON-RPC stdio LSP integration tests against realistic `.pooria` fixtures. By default the integration suite uses a small `por`-format test double so it does not require a C compiler build.
+
+To run the LSP suite against an actual POORIA compiler, build/provide `por` and set `POR_BIN`:
+
+```sh
+npm run compile
+POR_BIN=/path/to/por npx mocha 'out/src/test/lsp.test.js' --timeout 60000
+```
+
+The real-compiler run covers syntax and semantic diagnostics, Unicode source ranges, malformed and incomplete inputs, incremental edits, navigation, completion, hover, references, and workspace updates. CI runs the compile/test workflow on Node 18, 20, and 22 across Linux, macOS, and Windows.

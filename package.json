@@ -11,12 +11,12 @@
     "node": ">=18"
   },
   "bin": {
-    "pooria-language-server": "out/server/server.js"
+    "pooria-language-server": "out/src/server/server.js"
   },
   "scripts": {
     "compile": "tsc -p tsconfig.json",
-    "test": "npm run compile && mocha 'out/src/test/{analyzer,apiBridge,diagnostics,formatter,lexer}.test.js' --timeout 20000",
-    "start": "node out/server/server.js",
+    "test": "npm run compile && mocha 'out/src/test/*.test.js' --timeout 60000",
+    "start": "node out/src/server/server.js --stdio",
     "vscode:prepublish": "npm run compile"
   },
   "dependencies": {

@@ -157,7 +157,7 @@ export class Lexer {
     if (c === '"') {
       this.pos++;
       let closed = false;
-      let badEscape = false;
+      let badEscape: string | null = null;
       while (this.pos < this.src.length) {
         const ch = this.src[this.pos];
         if (ch === '\\') {
@@ -167,7 +167,7 @@ export class Lexer {
           } else if (e === '') {
             this.pos++;
           } else {
-            badEscape = true;
+            if (badEscape === null) badEscape = e;
             this.pos += 2;
             if (e === '\n') this.advanceLine();
           }
@@ -185,8 +185,8 @@ export class Lexer {
       if (!closed) {
         return this.mk('error', start, line, col, 'unterminated string literal');
       }
-      if (badEscape) {
-        return this.mk('error', start, line, col, 'unknown escape sequence in string literal');
+      if (badEscape !== null) {
+        return this.mk('error', start, line, col, `unknown escape sequence '\\${badEscape}'`);
       }
       return this.mk('string', start, line, col);
     }
@@ -212,7 +212,7 @@ export class Lexer {
     if (c === '=' ) {
       this.pos++;
       return this.mk('error', start, line, col,
-        "unexpected '='; POORIA has no '=' operator (use 'set x to ...' or '==')");
+        "unexpected '='; POORIA has no '=' operator (use 'set x to ...' / '==')");
     }
     if (SINGLE_OPS.has(c)) {
       this.pos++;

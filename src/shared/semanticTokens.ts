@@ -4,7 +4,7 @@
  */
 
 import { Analysis, Occurrence, BUILTIN_TYPES } from './analyzer';
-import { WorkspaceIndex } from './workspaceIndex';
+import { WorkspaceIndex, lookupDecl } from './workspaceIndex';
 
 /** Legend order — must match the server's SemanticTokensLegend. */
 export const SEMANTIC_TOKEN_TYPES = [
@@ -54,12 +54,9 @@ function classifyOccurrence(
       return 'namespace'; // unresolved member after a known module
     }
     case 'symbol': {
-      const all = [...a.symbols, ...a.scopes.flatMap((s) => s.symbols)];
-      const sym = all.find(
-        (s) => `${s.uri}#${s.nameStart}` === `${a.uri}#${r.declId.split('#')[1]}` ||
-               `${s.uri}#${s.nameStart}` === r.declId);
-      if (sym) return symKindToken(sym.kind);
-      return 'variable';
+      const decl = lookupDecl(a, r.declId) ?? lookupDecl(a, `${a.uri}#${r.declId.split('#')[1]}`);
+      if (!decl) return 'variable';
+      return decl.kind === 'field' ? 'property' : symKindToken(decl.sym.kind);
     }
     case 'fieldLabel':
     case 'fieldAccess':
@@ -87,18 +84,39 @@ function symKindToken(kind: string): TokType {
   }
 }
 
-/** Full semantic tokens for a document (LSP deltaLine encoding). */
+/** Full semantic tokens for a document (LSP deltaLine/deltaStart encoding). */
 export function semanticTokensFull(a: Analysis, index: WorkspaceIndex): number[] {
   const occMap = occurrenceTypes(a, index);
+  const lineLengths = a.text.split('\n').map((l) => l.replace(/\r$/, '').length);
   const data: number[] = [];
   let prevLine = 0;
   let prevChar = 0;
 
-  const push = (line: number, col: number, len: number, type: TokType): void => {
-    if (len <= 0) return;
-    data.push(line - prevLine, col - prevChar, len, typeIndex(type));
-    prevLine = line;
-    prevChar = col;
+  /**
+   * LSP requires deltaStartChar to be relative to the previous token ONLY
+   * when both tokens share a line; otherwise it is the absolute column.
+   * Tokens spanning multiple lines (multi-line strings) are split per line
+   * so `length` never crosses a line boundary.
+   */
+  const push = (line: number, col: number, length: number, type: TokType): void => {
+    const tIdx = typeIndex(type);
+    let rem = length;
+    let l = line;
+    let c = col;
+    while (rem > 0 && l < lineLengths.length) {
+      const n = Math.min(rem, Math.max(0, lineLengths[l] - c));
+      if (n > 0) {
+        data.push(l - prevLine, l === prevLine ? c - prevChar : c, n, tIdx, 0);
+        prevLine = l;
+        prevChar = c + n;
+        c += n;
+        rem -= n;
+      }
+      if (rem > 0) {
+        l++;
+        c = 0;
+      }
+    }
   };
 
   for (const t of a.tokens) {
